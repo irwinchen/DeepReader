@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeepReader - Architectural Box Prototype</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      overflow: hidden;
+      background: #1E1E1C;
+    }
+    canvas {
+      display: block;
+    }
+    #info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: #A8A49C;
+      font-family: 'Outfit', sans-serif;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">Arrow keys to move, mouse to look around</div>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+    // Scene setup
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1E1E1C);
+
+    // Camera
+    const camera = new THREE.PerspectiveCamera(
+      60,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      3000
+    );
+    // Player height: 5ft 8in = 5.67ft (camera at eye level)
+    const PLAYER_HEIGHT = 5.67;
+    camera.position.set(0, PLAYER_HEIGHT, 0);
+
+    // Renderer
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // Controls - First person with pointer lock
+    const controls = new PointerLockControls(camera, document.body);
+
+    // Click to enable pointer lock
+    document.addEventListener('click', () => {
+      controls.lock();
+    });
+
+    // Movement state
+    const moveState = {
+      forward: false,
+      backward: false,
+      left: false,
+      right: false
+    };
+    const MOVE_SPEED = 20; // feet per second
+    const velocity = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+
+    // Keyboard controls
+    document.addEventListener('keydown', (event) => {
+      switch (event.code) {
+        case 'ArrowUp':
+        case 'KeyW':
+          moveState.forward = true;
+          break;
+        case 'ArrowDown':
+        case 'KeyS':
+          moveState.backward = true;
+          break;
+        case 'ArrowLeft':
+        case 'KeyA':
+          moveState.left = true;
+          break;
+        case 'ArrowRight':
+        case 'KeyD':
+          moveState.right = true;
+          break;
+      }
+    });
+
+    document.addEventListener('keyup', (event) => {
+      switch (event.code) {
+        case 'ArrowUp':
+        case 'KeyW':
+          moveState.forward = false;
+          break;
+        case 'ArrowDown':
+        case 'KeyS':
+          moveState.backward = false;
+          break;
+        case 'ArrowLeft':
+        case 'KeyA':
+          moveState.left = false;
+          break;
+        case 'ArrowRight':
+        case 'KeyD':
+          moveState.right = false;
+          break;
+      }
+    });
+
+    let prevTime = performance.now();
+
+    // Dimensions (in feet, using 1 unit = 1 foot)
+    const WIDTH = 200;
+    const HEIGHT = 1000;
+    const DEPTH = 200;
+    const WALL_THICKNESS = 3;
+
+    // Materials
+    // White marble for the floor
+    const marbleTexture = createMarbleTexture();
+    const marbleMaterial = new THREE.MeshStandardMaterial({
+      map: marbleTexture,
+      roughness: 0.2,
+      metalness: 0.0,
+    });
+
+    // Wall material - matte white
+    const wallMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 0.0,
+    });
+
+    // Create marble texture procedurally
+    function createMarbleTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Base white color
+      ctx.fillStyle = '#f5f5f0';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Add subtle gray veins
+      ctx.strokeStyle = 'rgba(180, 180, 175, 0.3)';
+      ctx.lineWidth = 2;
+
+      for (let i = 0; i < 20; i++) {
+        ctx.beginPath();
+        let x = Math.random() * 512;
+        let y = Math.random() * 512;
+        ctx.moveTo(x, y);
+
+        for (let j = 0; j < 5; j++) {
+          x += (Math.random() - 0.5) * 100;
+          y += (Math.random() - 0.5) * 100;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // Add very subtle darker veins
+      ctx.strokeStyle = 'rgba(140, 140, 135, 0.15)';
+      ctx.lineWidth = 1;
+
+      for (let i = 0; i < 30; i++) {
+        ctx.beginPath();
+        let x = Math.random() * 512;
+        let y = Math.random() * 512;
+        ctx.moveTo(x, y);
+
+        for (let j = 0; j < 8; j++) {
+          x += (Math.random() - 0.5) * 60;
+          y += (Math.random() - 0.5) * 60;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(4, 4);
+      return texture;
+    }
+
+    // Floor (marble base)
+    const floorGeometry = new THREE.BoxGeometry(WIDTH, WALL_THICKNESS, DEPTH);
+    const floor = new THREE.Mesh(floorGeometry, marbleMaterial);
+    floor.position.y = -WALL_THICKNESS / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Ceiling
+    const ceilingGeometry = new THREE.BoxGeometry(WIDTH, WALL_THICKNESS, DEPTH);
+    const ceiling = new THREE.Mesh(ceilingGeometry, wallMaterial);
+    ceiling.position.y = HEIGHT + WALL_THICKNESS / 2;
+    ceiling.receiveShadow = true;
+    scene.add(ceiling);
+
+    // Front wall (positive Z) with entrance
+    // Entrance dimensions: 12ft wide x 10ft tall, centered
+    const ENTRANCE_WIDTH = 12;
+    const ENTRANCE_HEIGHT = 10;
+    const frontWallZ = DEPTH / 2 + WALL_THICKNESS / 2;
+
+    // Left section of front wall (from left edge to entrance)
+    const leftSectionWidth = (WIDTH - ENTRANCE_WIDTH) / 2;
+    const leftSectionGeometry = new THREE.BoxGeometry(leftSectionWidth, HEIGHT, WALL_THICKNESS);
+    const leftSection = new THREE.Mesh(leftSectionGeometry, wallMaterial);
+    leftSection.position.set(-WIDTH / 2 + leftSectionWidth / 2, HEIGHT / 2, frontWallZ);
+    leftSection.receiveShadow = true;
+    leftSection.castShadow = true;
+    scene.add(leftSection);
+
+    // Right section of front wall (from entrance to right edge)
+    const rightSectionWidth = (WIDTH - ENTRANCE_WIDTH) / 2;
+    const rightSectionGeometry = new THREE.BoxGeometry(rightSectionWidth, HEIGHT, WALL_THICKNESS);
+    const rightSection = new THREE.Mesh(rightSectionGeometry, wallMaterial);
+    rightSection.position.set(WIDTH / 2 - rightSectionWidth / 2, HEIGHT / 2, frontWallZ);
+    rightSection.receiveShadow = true;
+    rightSection.castShadow = true;
+    scene.add(rightSection);
+
+    // Top section above entrance (lintel area)
+    const topSectionHeight = HEIGHT - ENTRANCE_HEIGHT;
+    const topSectionGeometry = new THREE.BoxGeometry(ENTRANCE_WIDTH, topSectionHeight, WALL_THICKNESS);
+    const topSection = new THREE.Mesh(topSectionGeometry, wallMaterial);
+    topSection.position.set(0, ENTRANCE_HEIGHT + topSectionHeight / 2, frontWallZ);
+    topSection.receiveShadow = true;
+    topSection.castShadow = true;
+    scene.add(topSection);
+
+    // Back wall (negative Z)
+    const backWallGeometry = new THREE.BoxGeometry(WIDTH, HEIGHT, WALL_THICKNESS);
+    const backWall = new THREE.Mesh(backWallGeometry, wallMaterial);
+    backWall.position.set(0, HEIGHT / 2, -DEPTH / 2 - WALL_THICKNESS / 2);
+    backWall.receiveShadow = true;
+    backWall.castShadow = true;
+    scene.add(backWall);
+
+    // Left wall (negative X)
+    const sideWallGeometry = new THREE.BoxGeometry(WALL_THICKNESS, HEIGHT, DEPTH);
+    const leftWall = new THREE.Mesh(sideWallGeometry, wallMaterial);
+    leftWall.position.set(-WIDTH / 2 - WALL_THICKNESS / 2, HEIGHT / 2, 0);
+    leftWall.receiveShadow = true;
+    leftWall.castShadow = true;
+    scene.add(leftWall);
+
+    // Right wall (positive X)
+    const rightWall = new THREE.Mesh(sideWallGeometry, wallMaterial);
+    rightWall.position.set(WIDTH / 2 + WALL_THICKNESS / 2, HEIGHT / 2, 0);
+    rightWall.receiveShadow = true;
+    rightWall.castShadow = true;
+    scene.add(rightWall);
+
+    // Central ceiling light
+    const light = new THREE.PointLight(0xfff5e6, 500000, 1500);
+    light.position.set(0, HEIGHT - 10, 0);
+    light.castShadow = true;
+    light.shadow.mapSize.width = 2048;
+    light.shadow.mapSize.height = 2048;
+    light.shadow.camera.near = 1;
+    light.shadow.camera.far = 1200;
+    scene.add(light);
+
+    // Light fixture visual (simple emissive sphere)
+    const lightFixtureGeometry = new THREE.SphereGeometry(3, 32, 32);
+    const lightFixtureMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfff5e6,
+    });
+    const lightFixture = new THREE.Mesh(lightFixtureGeometry, lightFixtureMaterial);
+    lightFixture.position.copy(light.position);
+    scene.add(lightFixture);
+
+    // Ambient light for base illumination
+    const ambientLight = new THREE.AmbientLight(0x404040, 0.3);
+    scene.add(ambientLight);
+
+    // Hemisphere light for subtle color variation
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.2);
+    hemiLight.position.set(0, HEIGHT, 0);
+    scene.add(hemiLight);
+
+    // Handle window resize
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Animation loop
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const time = performance.now();
+      const delta = (time - prevTime) / 1000; // seconds
+
+      // Apply movement
+      if (controls.isLocked) {
+        // Damping
+        velocity.x -= velocity.x * 10.0 * delta;
+        velocity.z -= velocity.z * 10.0 * delta;
+
+        // Direction based on input
+        direction.z = Number(moveState.forward) - Number(moveState.backward);
+        direction.x = Number(moveState.right) - Number(moveState.left);
+        direction.normalize();
+
+        if (moveState.forward || moveState.backward) {
+          velocity.z -= direction.z * MOVE_SPEED * delta * 50;
+        }
+        if (moveState.left || moveState.right) {
+          velocity.x -= direction.x * MOVE_SPEED * delta * 50;
+        }
+
+        controls.moveRight(-velocity.x * delta);
+        controls.moveForward(-velocity.z * delta);
+
+        // Keep camera at player height
+        camera.position.y = PLAYER_HEIGHT;
+      }
+
+      prevTime = time;
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
